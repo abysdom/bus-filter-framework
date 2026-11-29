@@ -51,6 +51,11 @@ typedef BFF_DEVICE_ADD *PBFF_DEVICE_ADD;
 /** Callback function for removal of a bus filter device object. After this
  *  call, the WDF object, BffDevice, will be deleted, and its underlying WDM
  *  device object will be detached, and then deleted as well.
+ *  This callback is invoked only when the bus no longer reports the PDO, i.e.
+ *  the most recent BusRelations result of the parent omitted it. An
+ *  IRP_MN_REMOVE_DEVICE for a PDO that is still reported only tears down the
+ *  stack above this filter: the bus filter device object stays attached and
+ *  this callback is NOT invoked.
  *  @param Device       The parent WDF device object, i.e., the upper filter
  *                      device object.
  *  @param BffDevice    The WDF object as a bus filter device object.

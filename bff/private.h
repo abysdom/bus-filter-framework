@@ -74,6 +74,18 @@ typedef struct _BFF_DEVICE_CONTEXT
     LIST_ENTRY List;
     WDFDEVICE Parent; // The upper filter of the parent bus
     IO_REMOVE_LOCK RemoveLock;
+
+    //
+    // Non-zero while the most recent BusRelations result of the parent bus included the PDO of this child.
+    // Updated with every BusRelations query; read when IRP_MN_REMOVE_DEVICE arrives.
+    //
+    volatile LONG Existing;
+
+    //
+    // Non-zero once an IRP_MN_REMOVE_DEVICE passed through this filter while the PDO was still reported, i.e.
+    // the stack above was torn down but this filter was kept.
+    //
+    volatile LONG RemoveSeen;
 } BFF_DEVICE_CONTEXT, *PBFF_DEVICE_CONTEXT;
 
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(BFF_DEVICE_CONTEXT, BffDeviceGetContext)

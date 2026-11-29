@@ -125,6 +125,45 @@ Return Value:
 {
     PAGED_CODE();
 
+    //
+    // Quoted from https://msdn.microsoft.com/en-us/library/windows/hardware/ff561048(v=vs.85).aspx
+    // If the device is still present when the PnP manager sends the
+    // IRP_MN_REMOVE_DEVICE request, the bus driver retains the PDO. If, at
+    // some later time, the device is physically removed from the bus, the
+    // PnP manager sends another IRP_MN_REMOVE_DEVICE. Upon receipt of the
+    // subsequent remove IRP, the bus driver deletes the PDO for the device.
+    //
+    // A bus driver must be able to handle an IRP_MN_REMOVE_DEVICE for a
+    // device it has already removed and whose PDO is marked for deletion.
+    // In response to such an IRP, the bus driver can succeed the IRP or
+    // return STATUS_NO_SUCH_DEVICE. The PDO for the device has not yet been
+    // deleted in this case, despite the bus driver's previous call to
+    // IoDeleteDevice, because some component still has a reference to the
+    // object. Therefore, the bus driver can access the PDO while handling
+    // the second remove IRP. The bus driver must not call IoDeleteDevice a
+    // second time for the PDO; the I/O system deletes the PDO when its
+    // reference count reaches zero.
+    //
+    // A bus driver does not remove its data structures for a child device
+    // until it receives an IRP_MN_REMOVE_DEVICE request for the device. A
+    // bus driver might detect that a device has been removed and call
+    // IoInvalidateDeviceRelations, but it must not delete the device's PDO
+    // until the PnP manager sends an IRP_MN_REMOVE_DEVICE request.
+    //
+    if (InterlockedCompareExchange(&ChildContext->Existing, 0, 0) != 0)
+    {
+        //
+        // The bus still reports this PDO: the device is only being stopped or disabled and its PDO
+        // stays. This filter was attached when the PDO was enumerated, not through AddDevice, so it
+        // must live as long as the PDO does. Pass the IRP down and keep the filter attached.
+        //
+        InterlockedExchange(&ChildContext->RemoveSeen, 1);
+        IoSkipCurrentIrpStackLocation(Irp);
+        NTSTATUS status = IoCallDriver(ChildContext->TargetDeviceObject, Irp);
+        IoReleaseRemoveLock(&ChildContext->RemoveLock, Irp);
+        return status;
+    }
+
     if (!IoForwardIrpSynchronously(ChildContext->TargetDeviceObject, Irp))
     {
         Irp->IoStatus.Status = STATUS_NO_SUCH_DEVICE;
@@ -370,6 +409,27 @@ _IRQL_requires_max_(PASSIVE_LEVEL)
 _IRQL_requires_same_
 static
 FORCEINLINE
+LONG
+BffFindExistingPDO(
+    _In_ PDEVICE_RELATIONS  DeviceRelations,
+    _In_ PDEVICE_OBJECT     PhysicalDeviceObject
+    )
+{
+    for (ULONG i = 0; i < DeviceRelations->Count; ++i)
+    {
+        if (DeviceRelations->Objects[i] == PhysicalDeviceObject)
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+_IRQL_requires_max_(PASSIVE_LEVEL)
+_IRQL_requires_same_
+static
+FORCEINLINE
 NTSTATUS
 BffFindExistingChild(
     _In_ PBFF_PARENT_CONTEXT    ParentContext,
@@ -480,6 +540,7 @@ Return Value:
     childContext->Parent = Device;
     WdfObjectReference(Device);
     IoInitializeRemoveLock(&childContext->RemoveLock, 'tFFB', 0, 0);
+    InterlockedExchange(&childContext->Existing, 1);
 
     //
     // Initialize the device extension of the filter device object.
@@ -694,6 +755,17 @@ BffPostprocessQueryBusRelations(
         }
 
         //
+        // Check if any existing child device has been removed from the bus. If so, mark it as non-existing.
+        //
+        WdfWaitLockAcquire(parentContext->Lock, NULL);
+        for (PLIST_ENTRY entry = parentContext->List.Flink; entry != &parentContext->List; entry = entry->Flink)
+        {
+            PBFF_DEVICE_CONTEXT childContext = CONTAINING_RECORD(entry, BFF_DEVICE_CONTEXT, List);
+            InterlockedExchange(&childContext->Existing, BffFindExistingPDO(dr, childContext->PhysicalDeviceObject));
+        }
+        WdfWaitLockRelease(parentContext->Lock);
+
+        //
         // Add new child devices to the list of children.
         //
         for (ULONG i = 0; i < dr->Count; i++)
@@ -732,12 +804,19 @@ BffCleanupContext(
         PDEVICE_OBJECT targetDeviceObject = childContext->TargetDeviceObject;
         PDEVICE_OBJECT physicalDeviceObject = childContext->PhysicalDeviceObject;
         BFFDEVICE bffDevice = ((PDEVICE_EXTENSION)(childContext->DeviceObject->DeviceExtension))->Child;
-        KdPrint(("%s: Driver %p Device %p\n",
+        //
+        // Read before BffDeviceDestroy frees the context. A child whose IRP_MN_REMOVE_DEVICE already passed
+        // through while its PDO was still reported was handled by the PnP manager, so the reference
+        // obtained by the bus driver for it is not ours to release.
+        //
+        BOOLEAN removeSeen = (childContext->RemoveSeen != 0);
+        KdPrint(("%s: Driver %p Device %p RemoveSeen: %d\n",
                 __FUNCTION__,
                 WdfDriverWdmGetDriverObject(WdfGetDriver()),
-                BffDeviceWdmGetPhysicalDevice(bffDevice)));
+                BffDeviceWdmGetPhysicalDevice(bffDevice),
+                removeSeen));
         BffDeviceDestroy(Device, bffDevice, childContext);
-        if (targetDeviceObject == physicalDeviceObject)
+        if (targetDeviceObject == physicalDeviceObject && !removeSeen)
         {
             //
             // The PDO is not attached to any other bus filter device object,
