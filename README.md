@@ -27,10 +27,10 @@ BFF is intended to help driver developers focus on bus-specific and product-spec
 - [Target Use Cases](#target-use-cases)
 - [Quick Start](#quick-start)
 - [Sample Driver](#sample-driver)
+- [Screenshots](#screenshots)
 - [Installing the Sample Driver](#installing-the-sample-driver)
 - [Uninstalling the Sample Driver](#uninstalling-the-sample-driver)
 - [Compatibility and Testing Status](#compatibility-and-testing-status)
-- [Potential Applications and Future Direction](#potential-applications-and-future-direction)
 - [Documentation](#documentation)
 - [Commercial Licensing and Engineering Services](#commercial-licensing-and-engineering-services)
 - [Contributing](#contributing)
@@ -106,6 +106,8 @@ These capabilities are infrastructure building blocks, not a turnkey device-mana
 - **VDI Hardware Redirection**: Easily pipe low-level USB/PCIe Bus states into virtualized desktop cloud infrastructures.
 - **Fault Injection Testing**: Simulate hardware dropouts, power faults, and malformed descriptors for hardware validation.
 
+BFF may serve as a foundation for custom hardware integration, specialized child-device behavior, or other products that need a Bus Filter Driver. The framework does not itself provide the full product behavior in any of these areas; implementers must supply and validate their device-specific logic.
+
 ## Quick Start
 
 ### Requirements
@@ -148,6 +150,20 @@ NuGet package restore must be available to the build environment. The repository
 The `BusFilter/` directory contains a sample KMDF Bus Filter Driver demonstrating BFF initialization, callbacks, child-device filter creation, PnP handling, device-interface registration, Compatible ID customization, interaction with the underlying bus driver, and KMDF device/queue management.
 
 The sample uses `WDKStorPortVirtualMiniport`, included as a Git submodule, for its underlying virtual-bus functionality. See [Sample Driver Architecture](ARCHITECTURE.md#sample-driver-architecture).
+
+## Screenshots
+
+### Device Compatible IDs
+
+![Compatible IDs for the sample SCSI disk device](screenshots/cmptblid.jpg)
+
+### Driver Details
+
+![Driver files for the Demo StorPort Virtual Adapter](screenshots/drvdtail.jpg)
+
+### Device Property Page
+
+![GPL v3 notice on the Demo StorPort Virtual Adapter property page](screenshots/proppage.jpg)
 
 ## Installing the Sample Driver
 
@@ -204,12 +220,6 @@ The current documented build target is Windows 10 or later, Visual Studio 2022, 
 The sample is primarily a development and learning resource. Before using BFF in a production driver, validate the supported Windows/KMDF versions, signing and deployment requirements, target hardware and bus topology, PnP and power behavior, concurrent operations, removal paths, and applicable driver-verification requirements.
 
 More comprehensive Windows Hardware Lab Kit (HLK) testing documentation is planned and is not yet included in this repository. Do not interpret the availability of a build workflow as evidence that the sample has passed HLK or has been validated across all hardware configurations.
-
-## Potential Applications and Future Direction
-
-BFF may serve as a foundation for custom hardware integration, specialized child-device behavior, or other products that need a Bus Filter Driver. The framework does not itself provide the full product behavior in any of these areas; implementers must supply and validate their device-specific logic.
-
-One exploratory direction is to investigate BFF-based components for **USB Mass Storage device policy and data-leak prevention (DLP)**. This is a potential future application—not a capability of the current BFF release. Feedback from Windows driver developers, OEMs, and ISVs with concrete requirements would help assess whether this is a useful direction.
 
 ## Documentation
 
