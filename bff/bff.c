@@ -288,7 +288,8 @@ Return Value:
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
     UCHAR major = stack->MajorFunction;
 
-    if (!IsEqualGUID(&childExtension->Signature, &GUID_BUS_FILTER_FRAMEWORK))
+    if (DeviceObject->Size < sizeof(DEVICE_OBJECT) + DEVICE_EXTENSION_SIZE ||
+        !IsEqualGUID(&childExtension->Signature, &GUID_BUS_FILTER_FRAMEWORK))
     {
         //
         // This must be the upper filter device object managed by WDF.
